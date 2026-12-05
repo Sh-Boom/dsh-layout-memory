@@ -13,10 +13,10 @@ The Web GUI's layout state is transient: a reload restores the default left side
 ### Settings dialog
 
 - Resizable from the right edge, bottom edge, or bottom-right corner; movable by dragging its title/header strip.
-- The dialog's content keeps its 800×800 base layout but is uniformly scaled with the dialog (up to 2×), so a larger dialog renders larger text and controls. Scale is derived from the stored screen size, so there is no extra setting.
+- Responsive content, not scaled: the shell grid's options column and row are flexible, so enlarging the dialog reveals more content, and the settings pages' fixed content widths are released so they fill the available width. Shrinking reflows and scrolls the same way.
 - Geometry (screen `{w,h,left,top}`) is remembered and clamped into the current window; the remembered size returns when the window grows again.
 - Double-clicking the bottom-right corner resets to a screen-adaptive default size (about half the window width, 70% of its height, capped) centred on screen, and clears the stored geometry.
-- All drags (resize, move, nav reorder) temporarily disable text selection, so dragging the UI never highlights page text.
+- Text selection is disabled for the whole dialog; input, textarea and contenteditable fields stay selectable. Dragging never highlights text and needs no restore step.
 - Below 768 px the native full-screen mobile layout is left untouched.
 
 ### Settings navigation order
@@ -34,7 +34,7 @@ The Web GUI's layout state is transient: a reload restores the default left side
 ## Limitations
 
 - The Settings customization targets the dialog marked `data-shortcut-modal="settings"` and its grid children. A DSH release that changes that structure may need an update.
-- The content scale is derived from the dialog size and capped at 2×; shrinking the dialog below the 800×800 base does not shrink the content below 1×.
+- Text selection inside the dialog is intentionally disabled except for form fields.
 - The navigation order is matched by the `settings.section` ledger; a section whose label cannot be matched stays in its natural position.
 - Right panel width is never recorded while the column is squeezed by available space.
 - Layout state is per client profile (the desktop app's browser storage).

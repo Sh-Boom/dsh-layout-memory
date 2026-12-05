@@ -151,7 +151,6 @@ window.__ModuleLoader__.load({
     const EDGE = 8
     const BASE_W = 800
     const BASE_H = 800
-    const MAX_SCALE = 2
 
     function injectSettingsStyles() {
       if (document.querySelector('style[data-dsh-layout-memory="settings"]') !== null) return () => { }
@@ -166,7 +165,9 @@ window.__ModuleLoader__.load({
         .dsh-lm-resize-se::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-right: 2px solid var(--dsw-alias-label-tertiary, #9aa3af); border-bottom: 2px solid var(--dsw-alias-label-tertiary, #9aa3af); border-bottom-right-radius: 2px; }
         .dsh-lm-nav-dragging { opacity: .45; }
         .dsh-lm-nav-list-dragging { user-select: none; cursor: grabbing; }
-        html.dsh-lm-gesture, html.dsh-lm-gesture * { user-select: none !important; -webkit-user-select: none !important; }
+        [data-shortcut-modal="settings"], [data-shortcut-modal="settings"] * { user-select: none !important; -webkit-user-select: none !important; }
+        [data-shortcut-modal="settings"] input, [data-shortcut-modal="settings"] textarea, [data-shortcut-modal="settings"] [contenteditable="true"] { user-select: text !important; -webkit-user-select: text !important; }
+        [data-shortcut-modal="settings"] [class*="_section"] { max-width: none !important; }
         html.dsh-lm-moving, html.dsh-lm-moving * { cursor: grabbing !important; }
         [data-shortcut-modal="settings"] > div:nth-child(1),
         [data-shortcut-modal="settings"] > div:nth-child(3) { cursor: grab; }
@@ -190,7 +191,6 @@ window.__ModuleLoader__.load({
       let navApplyScheduled = false
       let resizeState = null
       let moveState = null
-      let gestureCount = 0
 
       const narrow = () => window.innerWidth < 768
 
@@ -204,10 +204,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // Uniform content scale derived from the dialog's screen size: the content keeps
-      // its 800x800 layout but is rendered larger or smaller, so a bigger dialog shows
-      // bigger text and controls instead of more empty space.
-      const scaleFor = (w, h) => clamp(Math.sqrt((w / BASE_W) * (h / BASE_H)), 1, MAX_SCALE)
+      // The dialog content is responsive: the options column and row are flexible grid
+      // tracks, so enlarging the dialog shows more content instead of scaling it.
 
       const defaultGeometry = () => {
         const vw = window.innerWidth
@@ -242,28 +240,15 @@ window.__ModuleLoader__.load({
         for (const handle of handles) handle.style.display = ''
         const stored = readJson(SETTINGS_KEY, null)
         const geo = clampGeometry(stored)
-        const scale = scaleFor(geo.w, geo.h)
         panel.style.setProperty('position', 'fixed', 'important')
         panel.style.setProperty('left', geo.left + 'px', 'important')
         panel.style.setProperty('top', geo.top + 'px', 'important')
-        panel.style.setProperty('width', Math.max(1, Math.round(geo.w / scale)) + 'px', 'important')
-        panel.style.setProperty('height', Math.max(1, Math.round(geo.h / scale)) + 'px', 'important')
+        panel.style.setProperty('width', geo.w + 'px', 'important')
+        panel.style.setProperty('height', geo.h + 'px', 'important')
         panel.style.setProperty('max-width', 'none', 'important')
         panel.style.setProperty('max-height', 'none', 'important')
-        panel.style.setProperty('transform-origin', '0 0', 'important')
-        panel.style.setProperty('transform', 'scale(' + scale + ')', 'important')
-      }
-
-      const gestureStart = (cursorClass) => {
-        gestureCount += 1
-        document.documentElement.classList.add('dsh-lm-gesture')
-        if (cursorClass) document.documentElement.classList.add(cursorClass)
-      }
-      const gestureEnd = () => {
-        gestureCount = Math.max(0, gestureCount - 1)
-        if (gestureCount === 0) {
-          document.documentElement.classList.remove('dsh-lm-gesture', 'dsh-lm-moving', 'dsh-lm-resizing')
-        }
+        panel.style.removeProperty('transform')
+        panel.style.removeProperty('transform-origin')
       }
 
       const persistGeometry = (left, top, w, h) => {
@@ -308,7 +293,6 @@ window.__ModuleLoader__.load({
           h: rect.height,
           pointerId: event.pointerId,
         }
-        gestureStart('dsh-lm-resizing')
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch (e) { }
         window.addEventListener('pointermove', onResizeMove, true)
         window.addEventListener('pointerup', onResizeEnd, true)
@@ -326,10 +310,8 @@ window.__ModuleLoader__.load({
         if (state.kind === 's' || state.kind === 'se') h = state.h + dy
         w = clamp(w, MIN_W, Math.max(MIN_W, window.innerWidth - state.left - limits.pad))
         h = clamp(h, MIN_H, Math.max(MIN_H, window.innerHeight - state.top - limits.pad))
-        const scale = scaleFor(w, h)
-        panel.style.setProperty('width', Math.max(1, Math.round(w / scale)) + 'px', 'important')
-        panel.style.setProperty('height', Math.max(1, Math.round(h / scale)) + 'px', 'important')
-        panel.style.setProperty('transform', 'scale(' + scale + ')', 'important')
+        panel.style.setProperty('width', Math.round(w) + 'px', 'important')
+        panel.style.setProperty('height', Math.round(h) + 'px', 'important')
         event.preventDefault()
       }
       const onResizeEnd = (event) => {
@@ -339,7 +321,6 @@ window.__ModuleLoader__.load({
         window.removeEventListener('pointermove', onResizeMove, true)
         window.removeEventListener('pointerup', onResizeEnd, true)
         window.removeEventListener('pointercancel', onResizeEnd, true)
-        gestureEnd()
         if (!panel) return
         const rect = panel.getBoundingClientRect()
         persistGeometry(state.left, state.top, rect.width, rect.height)
@@ -359,7 +340,7 @@ window.__ModuleLoader__.load({
           h: rect.height,
           pointerId: event.pointerId,
         }
-        gestureStart('dsh-lm-moving')
+        document.documentElement.classList.add('dsh-lm-moving')
         try { panel.setPointerCapture(event.pointerId) } catch (e) { }
         window.addEventListener('pointermove', onMoveMove, true)
         window.addEventListener('pointerup', onMoveEnd, true)
@@ -384,7 +365,7 @@ window.__ModuleLoader__.load({
         window.removeEventListener('pointermove', onMoveMove, true)
         window.removeEventListener('pointerup', onMoveEnd, true)
         window.removeEventListener('pointercancel', onMoveEnd, true)
-        gestureEnd()
+        document.documentElement.classList.remove('dsh-lm-moving')
         if (!panel) return
         const rect = panel.getBoundingClientRect()
         persistGeometry(rect.left, rect.top, state.w, state.h)
@@ -485,7 +466,6 @@ window.__ModuleLoader__.load({
           startY: event.clientY,
           pointerId: event.pointerId,
           moved: false,
-          gestured: false,
         }
         try { button.setPointerCapture(event.pointerId) } catch (e) { }
         window.addEventListener('pointermove', onNavPointerMove, true)
@@ -498,8 +478,6 @@ window.__ModuleLoader__.load({
         if (!drag.moved) {
           if (Math.abs(event.clientX - drag.startX) < 5 && Math.abs(event.clientY - drag.startY) < 5) return
           drag.moved = true
-          drag.gestured = true
-          gestureStart()
           dragging = true
           drag.button.classList.add('dsh-lm-nav-dragging')
           drag.list.classList.add('dsh-lm-nav-list-dragging')
@@ -533,7 +511,6 @@ window.__ModuleLoader__.load({
           persistNavOrder()
           scheduleNavApply()
         }
-        if (drag.gestured) gestureEnd()
       }
       const onNavClickCapture = (event) => {
         if (!pendingClickSuppress) return
@@ -571,7 +548,7 @@ window.__ModuleLoader__.load({
         const rect = panel.getBoundingClientRect()
         const title = panel.children[0]
         const header = panel.children[2]
-        let zoneBottom = rect.top + 54 * scaleFor(rect.width, rect.height)
+        let zoneBottom = rect.top + 54
         try {
           if (title) zoneBottom = Math.max(zoneBottom, title.getBoundingClientRect().bottom)
           if (header) zoneBottom = Math.max(zoneBottom, header.getBoundingClientRect().bottom)
@@ -602,8 +579,7 @@ window.__ModuleLoader__.load({
         moveState = null
         navDrag = null
         dragging = false
-        gestureCount = 0
-        document.documentElement.classList.remove('dsh-lm-gesture', 'dsh-lm-moving', 'dsh-lm-resizing')
+        document.documentElement.classList.remove('dsh-lm-moving')
         panel = null
         window.removeEventListener('pointermove', onResizeMove, true)
         window.removeEventListener('pointerup', onResizeEnd, true)
