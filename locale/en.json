@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Sidebar width memory",
-    "description": "Keeps the left sidebar width and collapsed state, the right sidebar width, and the right panel's open state across reloads.",
+    "title": "Layout memory",
+    "description": "Keeps sidebar widths and right panel state, makes the Settings dialog resizable with a remembered size, and lets you reorder Settings navigation by dragging.",
     "detail": "docs/DETAIL.md"
   }
 }

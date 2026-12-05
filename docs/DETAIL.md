@@ -1,18 +1,37 @@
-# Sidebar memory
+# Layout memory
 
-The Web GUI's layout state is transient: a reload restores the default left sidebar width, hides the right panel, and forgets dragged widths. This plugin keeps the sidebar layout the app otherwise resets.
+The Web GUI's layout state is transient: a reload restores the default left sidebar width, hides the right panel, forgets dragged widths, always opens Settings at 800×800, and fixes the Settings navigation order. This plugin keeps those choices.
 
-## What it remembers
+## What it does
+
+### Sidebars
 
 - Left sidebar width (264–420 px) and whether it was collapsed (`0`).
 - Right sidebar width preference, re-applied when the panel is open with enough room.
-- Whether the right panel was open or closed. On load, the plugin re-opens it for the on-screen session when that session has used the panel before; a session that never used it keeps its default. The panel's own per-session dock layout is preserved by the app itself.
+- Whether the right panel was open or closed.
 
-State lives in `localStorage` under `dsh.layout-memory.v1`. On load the plugin re-applies the saved widths through the layout service, restores the right panel's open state once the session adopts its dock layout, and a 1-second poll saves later changes.
+### Settings dialog
 
-## How widths behave
+- Adds resize handles (right edge, bottom edge, bottom-right corner) to the Settings dialog.
+- Remembers the dialog size and position; positions are clamped to the current window so the dialog stays fully visible, and the stored size returns when the window grows again.
+- Double-clicking the bottom-right corner resets to the default 800×800 centred layout.
+- Below 768 px the native full-screen mobile layout is left untouched.
 
-- The remembered right width stays in force while the panel is open, until you drag the right divider yourself; that drag becomes the new remembered width.
-- A value squeezed by the window's available space is never recorded. The middle column keeps at least 400 px and the left sidebar takes its width first, so a narrow window shows the right panel narrower than its remembered width without losing that width. Widen the window and the remembered width returns.
-- Widths are only restored when the window is at least 1024 px wide, matching the layout's own auto-collapse rule.
-- Layout state is per client profile (the desktop app's browser storage); the right panel's dock tabs are persisted per session by the app itself.
+### Settings navigation order
+
+- Drag any Settings navigation row up or down to reorder it.
+- The order is saved by section id and re-applied every time the dialog opens or the navigation re-renders.
+- A click that ends a drag is swallowed so dragging never switches sections.
+
+## Storage
+
+- `dsh.layout-memory.v1` — sidebar layout (left width/collapse, right width/open).
+- `dsh.layout-memory.settings-window.v1` — Settings dialog `{w,h,left,top}`.
+- `dsh.layout-memory.settings-nav.v1` — ordered settings section ids.
+
+## Limitations
+
+- The Settings customization targets the dialog marked `data-shortcut-modal="settings"` and its navigation button structure. A DSH release that changes that structure may need an update.
+- The navigation order is matched by the `settings.section` ledger; a section whose label cannot be matched stays in its natural position.
+- Right panel width is never recorded while the column is squeezed by available space, so a narrow window cannot overwrite a wider remembered width.
+- Layout state is per client profile (the desktop app's browser storage).

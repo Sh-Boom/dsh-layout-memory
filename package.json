@@ -1,7 +1,7 @@
 {
   "name": "dsh-layout-memory",
-  "version": "1.0.0",
-  "description": "Remembers DeepSeek Harness sidebar layout: left sidebar width and collapsed state, right panel width and open state, across reloads.",
+  "version": "1.1.0",
+  "description": "Customizes DeepSeek Harness layout: remembers sidebar widths/collapse and right panel state, makes the Settings dialog resizable with a remembered size, and lets you reorder Settings navigation by dragging.",
   "type": "module",
   "license": "MIT",
   "author": "Sh-Boom",
