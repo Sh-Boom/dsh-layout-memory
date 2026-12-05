@@ -149,9 +149,11 @@ window.__ModuleLoader__.load({
     const MIN_W = 560
     const MIN_H = 420
     const EDGE = 8
+    const BASE_W = 800
+    const BASE_H = 800
+    const MAX_SCALE = 2
 
     function injectSettingsStyles() {
-      const id = 'dsh-layout-memory:settings-styles'
       if (document.querySelector('style[data-dsh-layout-memory="settings"]') !== null) return () => { }
       const style = document.createElement('style')
       style.dataset.dshLayoutMemory = 'settings'
@@ -164,6 +166,14 @@ window.__ModuleLoader__.load({
         .dsh-lm-resize-se::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-right: 2px solid var(--dsw-alias-label-tertiary, #9aa3af); border-bottom: 2px solid var(--dsw-alias-label-tertiary, #9aa3af); border-bottom-right-radius: 2px; }
         .dsh-lm-nav-dragging { opacity: .45; }
         .dsh-lm-nav-list-dragging { user-select: none; cursor: grabbing; }
+        html.dsh-lm-gesture, html.dsh-lm-gesture * { user-select: none !important; -webkit-user-select: none !important; }
+        html.dsh-lm-moving, html.dsh-lm-moving * { cursor: grabbing !important; }
+        [data-shortcut-modal="settings"] > div:nth-child(1),
+        [data-shortcut-modal="settings"] > div:nth-child(3) { cursor: grab; }
+        [data-shortcut-modal="settings"] > div:nth-child(1) button,
+        [data-shortcut-modal="settings"] > div:nth-child(3) button,
+        [data-shortcut-modal="settings"] > div:nth-child(1) a,
+        [data-shortcut-modal="settings"] > div:nth-child(3) a { cursor: pointer; }
       `
       document.head.appendChild(style)
       return () => { style.remove() }
@@ -174,11 +184,13 @@ window.__ModuleLoader__.load({
       let panel = null
       let navObserver = null
       let navList = null
-      let navSuppress = false
       let dragging = false
       let pendingClickSuppress = false
       let handles = []
       let navApplyScheduled = false
+      let resizeState = null
+      let moveState = null
+      let gestureCount = 0
 
       const narrow = () => window.innerWidth < 768
 
@@ -192,19 +204,25 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // Uniform content scale derived from the dialog's screen size: the content keeps
+      // its 800x800 layout but is rendered larger or smaller, so a bigger dialog shows
+      // bigger text and controls instead of more empty space.
+      const scaleFor = (w, h) => clamp(Math.sqrt((w / BASE_W) * (h / BASE_H)), 1, MAX_SCALE)
+
       const defaultGeometry = () => {
         const vw = window.innerWidth
         const vh = window.innerHeight
-        const w = Math.min(800, Math.max(MIN_W, vw - 48))
-        const h = Math.min(800, Math.max(MIN_H, vh - 48))
-        return { w, h, left: Math.round((vw - w) / 2), top: Math.round((vh - h) / 2) }
+        const limits = viewportLimits()
+        const w = Math.min(Math.max(Math.round(vw * 0.5), BASE_W), 1600, limits.maxW)
+        const h = Math.min(Math.max(Math.round(vh * 0.7), BASE_H), 1200, limits.maxH)
+        return { w: Math.round(w), h: Math.round(h), left: Math.round((vw - w) / 2), top: Math.round((vh - h) / 2) }
       }
 
       const clampGeometry = (value) => {
         const limits = viewportLimits()
         const base = value && typeof value === 'object' ? value : defaultGeometry()
-        const w = clamp(Number(base.w) || 800, MIN_W, limits.maxW)
-        const h = clamp(Number(base.h) || 800, MIN_H, limits.maxH)
+        const w = clamp(Number(base.w) || BASE_W, MIN_W, limits.maxW)
+        const h = clamp(Number(base.h) || BASE_H, MIN_H, limits.maxH)
         let left = Number.isFinite(base.left) ? Number(base.left) : Math.round((window.innerWidth - w) / 2)
         let top = Number.isFinite(base.top) ? Number(base.top) : Math.round((window.innerHeight - h) / 2)
         left = clamp(left, limits.pad, Math.max(limits.pad, window.innerWidth - w - limits.pad))
@@ -212,10 +230,10 @@ window.__ModuleLoader__.load({
         return { w: Math.round(w), h: Math.round(h), left: Math.round(left), top: Math.round(top) }
       }
 
-      const applyGeometry = (persist) => {
+      const applyGeometry = () => {
         if (!panel) return
         if (narrow()) {
-          for (const prop of ['position', 'left', 'top', 'width', 'height', 'max-width', 'max-height']) {
+          for (const prop of ['position', 'left', 'top', 'width', 'height', 'max-width', 'max-height', 'transform', 'transform-origin']) {
             panel.style.removeProperty(prop)
           }
           for (const handle of handles) handle.style.display = 'none'
@@ -224,14 +242,34 @@ window.__ModuleLoader__.load({
         for (const handle of handles) handle.style.display = ''
         const stored = readJson(SETTINGS_KEY, null)
         const geo = clampGeometry(stored)
+        const scale = scaleFor(geo.w, geo.h)
         panel.style.setProperty('position', 'fixed', 'important')
         panel.style.setProperty('left', geo.left + 'px', 'important')
         panel.style.setProperty('top', geo.top + 'px', 'important')
-        panel.style.setProperty('width', geo.w + 'px', 'important')
-        panel.style.setProperty('height', geo.h + 'px', 'important')
+        panel.style.setProperty('width', Math.max(1, Math.round(geo.w / scale)) + 'px', 'important')
+        panel.style.setProperty('height', Math.max(1, Math.round(geo.h / scale)) + 'px', 'important')
         panel.style.setProperty('max-width', 'none', 'important')
         panel.style.setProperty('max-height', 'none', 'important')
-        if (persist) writeJson(SETTINGS_KEY, geo)
+        panel.style.setProperty('transform-origin', '0 0', 'important')
+        panel.style.setProperty('transform', 'scale(' + scale + ')', 'important')
+      }
+
+      const gestureStart = (cursorClass) => {
+        gestureCount += 1
+        document.documentElement.classList.add('dsh-lm-gesture')
+        if (cursorClass) document.documentElement.classList.add(cursorClass)
+      }
+      const gestureEnd = () => {
+        gestureCount = Math.max(0, gestureCount - 1)
+        if (gestureCount === 0) {
+          document.documentElement.classList.remove('dsh-lm-gesture', 'dsh-lm-moving', 'dsh-lm-resizing')
+        }
+      }
+
+      const persistGeometry = (left, top, w, h) => {
+        const geo = clampGeometry({ w, h, left, top })
+        writeJson(SETTINGS_KEY, geo)
+        applyGeometry()
       }
 
       const attachResize = () => {
@@ -245,7 +283,7 @@ window.__ModuleLoader__.load({
             event.preventDefault()
             event.stopPropagation()
             try { localStorage.removeItem(SETTINGS_KEY) } catch (e) { }
-            applyGeometry(false)
+            applyGeometry()
           })
           panel.appendChild(handle)
           handles.push(handle)
@@ -255,9 +293,8 @@ window.__ModuleLoader__.load({
         makeHandle('se', 'nwse-resize')
       }
 
-      let resizeState = null
       const startResize = (event, kind) => {
-        if (narrow()) return
+        if (narrow() || !panel) return
         event.preventDefault()
         event.stopPropagation()
         const rect = panel.getBoundingClientRect()
@@ -271,6 +308,7 @@ window.__ModuleLoader__.load({
           h: rect.height,
           pointerId: event.pointerId,
         }
+        gestureStart('dsh-lm-resizing')
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch (e) { }
         window.addEventListener('pointermove', onResizeMove, true)
         window.addEventListener('pointerup', onResizeEnd, true)
@@ -288,22 +326,68 @@ window.__ModuleLoader__.load({
         if (state.kind === 's' || state.kind === 'se') h = state.h + dy
         w = clamp(w, MIN_W, Math.max(MIN_W, window.innerWidth - state.left - limits.pad))
         h = clamp(h, MIN_H, Math.max(MIN_H, window.innerHeight - state.top - limits.pad))
-        panel.style.setProperty('width', Math.round(w) + 'px', 'important')
-        panel.style.setProperty('height', Math.round(h) + 'px', 'important')
+        const scale = scaleFor(w, h)
+        panel.style.setProperty('width', Math.max(1, Math.round(w / scale)) + 'px', 'important')
+        panel.style.setProperty('height', Math.max(1, Math.round(h / scale)) + 'px', 'important')
+        panel.style.setProperty('transform', 'scale(' + scale + ')', 'important')
         event.preventDefault()
       }
       const onResizeEnd = (event) => {
         if (!resizeState || (event.pointerId !== resizeState.pointerId && event.type !== 'pointercancel')) return
         const state = resizeState
         resizeState = null
-        if (!panel) { window.removeEventListener('pointermove', onResizeMove, true); return }
         window.removeEventListener('pointermove', onResizeMove, true)
         window.removeEventListener('pointerup', onResizeEnd, true)
         window.removeEventListener('pointercancel', onResizeEnd, true)
+        gestureEnd()
+        if (!panel) return
         const rect = panel.getBoundingClientRect()
-        const geo = clampGeometry({ w: rect.width, h: rect.height, left: state.left, top: state.top })
-        writeJson(SETTINGS_KEY, geo)
-        applyGeometry(false)
+        persistGeometry(state.left, state.top, rect.width, rect.height)
+      }
+
+      const startMove = (event) => {
+        if (narrow() || !panel || moveState) return
+        event.preventDefault()
+        event.stopPropagation()
+        const rect = panel.getBoundingClientRect()
+        moveState = {
+          startX: event.clientX,
+          startY: event.clientY,
+          left: rect.left,
+          top: rect.top,
+          w: rect.width,
+          h: rect.height,
+          pointerId: event.pointerId,
+        }
+        gestureStart('dsh-lm-moving')
+        try { panel.setPointerCapture(event.pointerId) } catch (e) { }
+        window.addEventListener('pointermove', onMoveMove, true)
+        window.addEventListener('pointerup', onMoveEnd, true)
+        window.addEventListener('pointercancel', onMoveEnd, true)
+      }
+      const onMoveMove = (event) => {
+        if (!moveState || event.pointerId !== moveState.pointerId) return
+        const state = moveState
+        const pad = 8
+        let left = state.left + (event.clientX - state.startX)
+        let top = state.top + (event.clientY - state.startY)
+        left = clamp(left, pad, Math.max(pad, window.innerWidth - state.w - pad))
+        top = clamp(top, pad, Math.max(pad, window.innerHeight - state.h - pad))
+        panel.style.setProperty('left', Math.round(left) + 'px', 'important')
+        panel.style.setProperty('top', Math.round(top) + 'px', 'important')
+        event.preventDefault()
+      }
+      const onMoveEnd = (event) => {
+        if (!moveState || (event.pointerId !== moveState.pointerId && event.type !== 'pointercancel')) return
+        const state = moveState
+        moveState = null
+        window.removeEventListener('pointermove', onMoveMove, true)
+        window.removeEventListener('pointerup', onMoveEnd, true)
+        window.removeEventListener('pointercancel', onMoveEnd, true)
+        gestureEnd()
+        if (!panel) return
+        const rect = panel.getBoundingClientRect()
+        persistGeometry(rect.left, rect.top, state.w, state.h)
       }
 
       // ---- nav: map DOM buttons to section ids and remember the order
@@ -388,8 +472,7 @@ window.__ModuleLoader__.load({
       // ---- drag to reorder nav rows
       let navDrag = null
       const onNavPointerDown = (event) => {
-        if (event.button !== 0 || narrow() || !panel) return
-        if (resizeState) return
+        if (event.button !== 0 || narrow() || !panel || resizeState || moveState) return
         const target = event.target
         if (!target || typeof target.closest !== 'function') return
         const button = target.closest('nav button')
@@ -402,6 +485,7 @@ window.__ModuleLoader__.load({
           startY: event.clientY,
           pointerId: event.pointerId,
           moved: false,
+          gestured: false,
         }
         try { button.setPointerCapture(event.pointerId) } catch (e) { }
         window.addEventListener('pointermove', onNavPointerMove, true)
@@ -414,6 +498,8 @@ window.__ModuleLoader__.load({
         if (!drag.moved) {
           if (Math.abs(event.clientX - drag.startX) < 5 && Math.abs(event.clientY - drag.startY) < 5) return
           drag.moved = true
+          drag.gestured = true
+          gestureStart()
           dragging = true
           drag.button.classList.add('dsh-lm-nav-dragging')
           drag.list.classList.add('dsh-lm-nav-list-dragging')
@@ -447,6 +533,7 @@ window.__ModuleLoader__.load({
           persistNavOrder()
           scheduleNavApply()
         }
+        if (drag.gestured) gestureEnd()
       }
       const onNavClickCapture = (event) => {
         if (!pendingClickSuppress) return
@@ -468,7 +555,29 @@ window.__ModuleLoader__.load({
         navObserver.observe(list, { childList: true })
       }
 
-      const onPanelPointerDown = (event) => { onNavPointerDown(event) }
+      const isInteractiveTarget = (target) => {
+        try {
+          return Boolean(target.closest('button, a, input, textarea, select, [role="button"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))
+        } catch (e) { return false }
+      }
+
+      const onPanelPointerDown = (event) => {
+        if (event.button !== 0 || narrow() || !panel || resizeState || moveState) return
+        const target = event.target
+        if (!target || typeof target.closest !== 'function') return
+        if (target.closest('nav')) { onNavPointerDown(event); return }
+        if (isInteractiveTarget(target)) return
+        // Drag the dialog from its title/header strip (the top row of the grid).
+        const rect = panel.getBoundingClientRect()
+        const title = panel.children[0]
+        const header = panel.children[2]
+        let zoneBottom = rect.top + 54 * scaleFor(rect.width, rect.height)
+        try {
+          if (title) zoneBottom = Math.max(zoneBottom, title.getBoundingClientRect().bottom)
+          if (header) zoneBottom = Math.max(zoneBottom, header.getBoundingClientRect().bottom)
+        } catch (e) { }
+        if (event.clientY <= zoneBottom + 6) startMove(event)
+      }
       const onPanelClickCapture = (event) => { onNavClickCapture(event) }
 
       const attach = (element) => {
@@ -476,7 +585,7 @@ window.__ModuleLoader__.load({
         panel.addEventListener('pointerdown', onPanelPointerDown, true)
         panel.addEventListener('click', onPanelClickCapture, true)
         attachResize()
-        applyGeometry(false)
+        applyGeometry()
         startNavObservation()
         applyNavOrder()
       }
@@ -489,13 +598,19 @@ window.__ModuleLoader__.load({
         navList = null
         for (const handle of handles) handle.remove()
         handles = []
-        if (resizeState) { resizeState = null }
+        resizeState = null
+        moveState = null
         navDrag = null
         dragging = false
+        gestureCount = 0
+        document.documentElement.classList.remove('dsh-lm-gesture', 'dsh-lm-moving', 'dsh-lm-resizing')
         panel = null
         window.removeEventListener('pointermove', onResizeMove, true)
         window.removeEventListener('pointerup', onResizeEnd, true)
         window.removeEventListener('pointercancel', onResizeEnd, true)
+        window.removeEventListener('pointermove', onMoveMove, true)
+        window.removeEventListener('pointerup', onMoveEnd, true)
+        window.removeEventListener('pointercancel', onMoveEnd, true)
         window.removeEventListener('pointermove', onNavPointerMove, true)
         window.removeEventListener('pointerup', onNavPointerUp, true)
         window.removeEventListener('pointercancel', onNavPointerUp, true)
@@ -509,7 +624,7 @@ window.__ModuleLoader__.load({
       }
 
       const onWindowResize = () => {
-        if (panel) applyGeometry(false)
+        if (panel) applyGeometry()
       }
 
       syncPanel()
@@ -524,7 +639,6 @@ window.__ModuleLoader__.load({
         styleDispose()
       }
     }
-
     function apply(ctx) {
       applySidebarMemory(ctx)
       ctx.effect(() => setupSettingsPanel(ctx), 'layout-memory: settings panel')

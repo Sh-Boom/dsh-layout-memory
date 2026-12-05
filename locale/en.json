@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Layout memory",
-    "description": "Keeps sidebar widths and right panel state, makes the Settings dialog resizable with a remembered size, and lets you reorder Settings navigation by dragging.",
+    "description": "Keeps sidebar widths and right panel state; makes the Settings dialog resizable, movable, content-scaling and remembered; and lets you reorder Settings navigation by dragging.",
     "detail": "docs/DETAIL.md"
   }
 }
